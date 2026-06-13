@@ -38,6 +38,7 @@ import com.floragunn.searchguard.authc.AuthenticatorUnavailableException;
 import com.floragunn.searchguard.authc.CredentialsException;
 import com.floragunn.searchguard.authc.RequestMetaData;
 import com.floragunn.searchguard.authc.blocking.BlockedUserRegistry;
+import com.floragunn.searchguard.authc.blocking.ClientBlockRegistry;
 import com.floragunn.searchguard.authc.rest.RestImpersonationProcessor;
 import com.floragunn.searchguard.authz.PrivilegesEvaluationException;
 import com.floragunn.searchguard.authz.PrivilegesEvaluator;
@@ -55,6 +56,7 @@ public abstract class RequestAuthenticationProcessor<AuthenticatorType extends A
     private final Collection<AuthenticationDomain<AuthenticatorType>> authenticationDomains;
     private final Iterator<AuthenticationDomain<AuthenticatorType>> authenticationDomainIter;
     private final List<AuthFailureListener> ipAuthFailureListeners;
+    private final List<AuthFailureListener> usernameAuthFailureListeners;
     private final BlockedUserRegistry blockedUserRegistry;
     private final AdminDNs adminDns;
     private final Cache<AuthCredentials, User> userCache;
@@ -70,13 +72,15 @@ public abstract class RequestAuthenticationProcessor<AuthenticatorType extends A
     public RequestAuthenticationProcessor(RequestMetaData<RestRequest> request,
             Collection<AuthenticationDomain<AuthenticatorType>> authenticationDomains, AdminDNs adminDns, PrivilegesEvaluator privilegesEvaluator,
             Cache<AuthCredentials, User> userCache, Cache<String, User> impersonationCache, AuditLog auditLog,
-            BlockedUserRegistry blockedUserRegistry, List<AuthFailureListener> ipAuthFailureListeners, List<String> requiredLoginPrivileges,
+            BlockedUserRegistry blockedUserRegistry, List<AuthFailureListener> ipAuthFailureListeners,
+            List<AuthFailureListener> usernameAuthFailureListeners, List<String> requiredLoginPrivileges,
             boolean debug) {
 
         this.request = request;
         this.authenticationDomains = authenticationDomains;
         this.authenticationDomainIter = authenticationDomains.iterator();
         this.ipAuthFailureListeners = ipAuthFailureListeners;
+        this.usernameAuthFailureListeners = usernameAuthFailureListeners;
         this.blockedUserRegistry = blockedUserRegistry;
         this.adminDns = adminDns;
         this.userCache = userCache;
@@ -130,6 +134,13 @@ public abstract class RequestAuthenticationProcessor<AuthenticatorType extends A
 
     protected void notifyIpAuthFailureListeners(AuthCredentials authCredentials) {
         for (AuthFailureListener authFailureListener : this.ipAuthFailureListeners) {
+            authFailureListener.onAuthFailure(request.getOriginatingIpAddress() != null ? request.getOriginatingIpAddress().toInetAddress() : null,
+                    authCredentials, request.getRequest());
+        }
+    }
+
+    protected void notifyUsernameAuthFailureListeners(AuthCredentials authCredentials) {
+        for (AuthFailureListener authFailureListener : this.usernameAuthFailureListeners) {
             authFailureListener.onAuthFailure(request.getOriginatingIpAddress() != null ? request.getOriginatingIpAddress().toInetAddress() : null,
                     authCredentials, request.getRequest());
         }
@@ -410,21 +421,12 @@ public abstract class RequestAuthenticationProcessor<AuthenticatorType extends A
     }
 
     private void handleAuthFailure(AuthCredentials ac, AuthenticationDomain<AuthenticatorType> authenticationDomain, Exception e) {
-        /* TODO
         if (log.isDebugEnabled()) {
-            log.debug("Cannot authenticate user {} with authdomain {} ({})", ac.getUsername(), authenticationDomain.getBackend().getType(),
-                    authenticationDomains.size(), e);
+            log.debug("Cannot authenticate user {} with authdomain {} ({})", ac.getUsername(),
+                    authenticationDomain.getType(), authenticationDomains.size(), e);
         }
-        
-        if (this.authBackendFailureListeners != null) {
-            for (AuthFailureListener authFailureListener : this.authBackendFailureListeners
-                    .get(authenticationDomain.getBackend().getClass().getName())) {
-                authFailureListener.onAuthFailure(
-                        request.getOriginatingIpAddress() != null ? request.getOriginatingIpAddress().toInetAddress() : null, ac,
-                        request.getRequest());
-            }
-        }
-        */
+
+        notifyUsernameAuthFailureListeners(ac);
     }
 
     private boolean isImpersonationRequested() {
@@ -432,7 +434,19 @@ public abstract class RequestAuthenticationProcessor<AuthenticatorType extends A
     }
 
     protected boolean isUserBlocked(String authBackend, String userName) {
-        return blockedUserRegistry.isUserBlocked(userName);
+        if (userName == null) {
+            return false;
+        }
+        if (blockedUserRegistry.isUserBlocked(userName)) {
+            return true;
+        }
+        for (AuthFailureListener listener : usernameAuthFailureListeners) {
+            if (listener instanceof ClientBlockRegistry
+                    && ((ClientBlockRegistry<String>) listener).isBlocked(userName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     protected static enum AuthDomainState {

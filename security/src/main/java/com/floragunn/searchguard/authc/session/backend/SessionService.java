@@ -168,6 +168,7 @@ public class SessionService {
     private volatile MergedAuthcConfig authcConfig;
     private volatile ClientAddressAscertainer clientAddressAscertainer;
     private List<AuthFailureListener> ipAuthFailureListeners = ImmutableList.empty();
+    private List<AuthFailureListener> usernameAuthFailureListeners = ImmutableList.empty();
 
     public SessionService(ConfigurationRepository configurationRepository, PrivilegedConfigClient privilegedConfigClient, StaticSettings settings,
             PrivilegesEvaluator privilegesEvaluator, AuditLog auditLog, ThreadPool threadPool, ClusterService clusterService,
@@ -409,7 +410,8 @@ public class SessionService {
         RequestMetaData<RestRequest> requestMetaData = new RestRequestMetaData(restRequest, remoteIpAddress, null);
 
         new ApiAuthenticationProcessor(request, requestMetaData, apiAuthenticationDomains, adminDns, privilegesEvaluator, auditLog,
-                blockedUserRegistry, ipAuthFailureListeners, requiredLoginPrivileges, authcConfig.isDebugEnabled(configId))
+                blockedUserRegistry, ipAuthFailureListeners, usernameAuthFailureListeners, requiredLoginPrivileges,
+                authcConfig.isDebugEnabled(configId))
                         .authenticate(subMeter.consumer(onResult), subMeter.consumer(onFailure));
     }
 

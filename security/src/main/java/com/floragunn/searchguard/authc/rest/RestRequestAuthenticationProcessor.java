@@ -57,9 +57,9 @@ public class RestRequestAuthenticationProcessor extends RequestAuthenticationPro
              Collection<AuthenticationDomain<HttpAuthenticationFrontend>> authenticationDomains, AdminDNs adminDns,
             PrivilegesEvaluator privilegesEvaluator, Cache<AuthCredentials, User> userCache, Cache<String, User> impersonationCache,
             AuditLog auditLog, BlockedUserRegistry blockedUserRegistry, List<AuthFailureListener> ipAuthFailureListeners,
-            List<String> requiredLoginPrivileges, boolean debug) {
+            List<AuthFailureListener> usernameAuthFailureListeners, List<String> requiredLoginPrivileges, boolean debug) {
         super(request, authenticationDomains, adminDns, privilegesEvaluator, userCache, impersonationCache, auditLog,
-                blockedUserRegistry, ipAuthFailureListeners, requiredLoginPrivileges, debug);
+                blockedUserRegistry, ipAuthFailureListeners, usernameAuthFailureListeners, requiredLoginPrivileges, debug);
 
         this.request = request;
     }

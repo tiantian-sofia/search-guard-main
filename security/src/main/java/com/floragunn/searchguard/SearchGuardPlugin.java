@@ -128,6 +128,7 @@ import com.floragunn.searchguard.auditlog.AuditLogSslExceptionHandler;
 import com.floragunn.searchguard.authc.AuthInfoService;
 import com.floragunn.searchguard.authc.blocking.BlockedIpRegistry;
 import com.floragunn.searchguard.authc.blocking.BlockedUserRegistry;
+import com.floragunn.searchguard.authc.limiting.UserNameBasedRateLimiter;
 import com.floragunn.searchguard.authc.internal_users_db.InternalUsersAuthenticationBackend;
 import com.floragunn.searchguard.authc.internal_users_db.InternalUsersConfigApi;
 import com.floragunn.searchguard.authc.internal_users_db.InternalUsersDatabase;
@@ -830,6 +831,12 @@ public final class SearchGuardPlugin extends SearchGuardSSLPlugin implements Clu
 
         BlockedIpRegistry blockedIpRegistry = new BlockedIpRegistry(cr);
         BlockedUserRegistry blockedUserRegistry = new BlockedUserRegistry(cr);
+
+        // Dynamic, rate-limiting based lockout of user names after too many failed authentication attempts. The same instance acts both
+        // as the AuthFailureListener that counts failures/blocks the user name and as the ClientBlockRegistry that BlockedUserRegistry
+        // consults to reject subsequent requests. This is independent of and complementary to the IP based limiting.
+        UserNameBasedRateLimiter userNameBasedRateLimiter = new UserNameBasedRateLimiter(Settings.EMPTY, null);
+        blockedUserRegistry.registerUserNameRateLimiter(userNameBasedRateLimiter, userNameBasedRateLimiter);
 
         BaseDependencies baseDependencies = new BaseDependencies(settings, staticSettings,
             services.client(),

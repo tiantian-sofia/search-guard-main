@@ -409,7 +409,8 @@ public class SessionService {
         RequestMetaData<RestRequest> requestMetaData = new RestRequestMetaData(restRequest, remoteIpAddress, null);
 
         new ApiAuthenticationProcessor(request, requestMetaData, apiAuthenticationDomains, adminDns, privilegesEvaluator, auditLog,
-                blockedUserRegistry, ipAuthFailureListeners, requiredLoginPrivileges, authcConfig.isDebugEnabled(configId))
+                blockedUserRegistry, ipAuthFailureListeners, blockedUserRegistry.getUserNameAuthFailureListeners(), requiredLoginPrivileges,
+                authcConfig.isDebugEnabled(configId))
                         .authenticate(subMeter.consumer(onResult), subMeter.consumer(onFailure));
     }
 

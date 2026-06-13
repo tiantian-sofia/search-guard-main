@@ -20,12 +20,14 @@ package com.floragunn.searchguard.authc.blocking;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.elasticsearch.core.Tuple;
 
+import com.floragunn.searchguard.authc.AuthFailureListener;
 import com.floragunn.searchguard.configuration.CType;
 import com.floragunn.searchguard.configuration.ConfigMap;
 import com.floragunn.searchguard.configuration.ConfigurationChangeListener;
@@ -36,7 +38,10 @@ public class BlockedUserRegistry {
     protected static final Logger log = LogManager.getLogger(BlockedIpRegistry.class);
 
     private volatile ClientBlockRegistry<String> blockedUsers;
-    
+
+    private final List<ClientBlockRegistry<String>> dynamicUserBlockRegistries = new CopyOnWriteArrayList<>();
+    private final List<AuthFailureListener> userNameAuthFailureListeners = new CopyOnWriteArrayList<>();
+
     public BlockedUserRegistry(ConfigurationRepository configurationRepository) {
         configurationRepository.subscribeOnChange(new ConfigurationChangeListener() {
 
@@ -61,11 +66,33 @@ public class BlockedUserRegistry {
             return false;
         }
 
-        if (blockedUsers == null) {
-            return false;
+        if (blockedUsers != null && blockedUsers.isBlocked(userName)) {
+            return true;
         }
         
-        return blockedUsers.isBlocked(userName);
+        for (ClientBlockRegistry<String> clientBlockRegistry : dynamicUserBlockRegistries) {
+            if (clientBlockRegistry.isBlocked(userName)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Registers a dynamic, rate-limiting based block source for user names (e.g. {@code UserNameBasedRateLimiter}).
+     *
+     * The same instance is typically passed as both arguments: as an {@link AuthFailureListener} it counts failures and blocks the
+     * user name once the configured threshold is exceeded, and as a {@link ClientBlockRegistry} it makes those in-memory blocks
+     * visible to {@link #isUserBlocked(String)}. This dynamic blocking works independently of the statically configured user blocks.
+     */
+    public void registerUserNameRateLimiter(AuthFailureListener authFailureListener, ClientBlockRegistry<String> blockRegistry) {
+        this.userNameAuthFailureListeners.add(authFailureListener);
+        this.dynamicUserBlockRegistries.add(blockRegistry);
+    }
+
+    public List<AuthFailureListener> getUserNameAuthFailureListeners() {
+        return userNameAuthFailureListeners;
     }
     
     

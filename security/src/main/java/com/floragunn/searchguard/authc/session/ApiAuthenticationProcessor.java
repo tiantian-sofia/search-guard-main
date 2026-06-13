@@ -52,9 +52,10 @@ public class ApiAuthenticationProcessor extends RequestAuthenticationProcessor<A
     public ApiAuthenticationProcessor(Map<String, Object> request, RequestMetaData<RestRequest> requestMetaData, 
             Collection<AuthenticationDomain<ApiAuthenticationFrontend>> authenticationDomains, AdminDNs adminDns,
             PrivilegesEvaluator privilegesEvaluator, AuditLog auditLog, BlockedUserRegistry blockedUserRegistry,
-            List<AuthFailureListener> ipAuthFailureListeners, List<String> requiredLoginPrivileges, boolean debug) {
+            List<AuthFailureListener> ipAuthFailureListeners, List<AuthFailureListener> userNameAuthFailureListeners,
+            List<String> requiredLoginPrivileges, boolean debug) {
         super(requestMetaData, authenticationDomains, adminDns, privilegesEvaluator, null, null, auditLog, blockedUserRegistry,
-                ipAuthFailureListeners, requiredLoginPrivileges, debug);
+                ipAuthFailureListeners, userNameAuthFailureListeners, requiredLoginPrivileges, debug);
 
         this.request = request;
         this.frontendConfigId = request.get("config_id") != null ? request.get("config_id").toString() : "default";

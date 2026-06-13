@@ -90,6 +90,7 @@ public interface RestAuthenticationProcessor extends ComponentStateProvider {
         private final TimeAggregation authenticateMetrics = new TimeAggregation.Milliseconds();
 
         private List<AuthFailureListener> ipAuthFailureListeners = ImmutableList.empty();
+        private final List<AuthFailureListener> userNameAuthFailureListeners;
 
 
         public Default(RestAuthcConfig config, SearchGuardModulesRegistry modulesRegistry, AdminDNs adminDns, BlockedIpRegistry blockedIpRegistry,
@@ -107,6 +108,7 @@ public interface RestAuthenticationProcessor extends ComponentStateProvider {
             this.privilegesEvaluator = privilegesEvaluator;
             this.blockedIpRegistry = blockedIpRegistry;
             this.blockedUserRegistry = blockedUserRegistry;
+            this.userNameAuthFailureListeners = blockedUserRegistry.getUserNameAuthFailureListeners();
 
             if (authcConfig.getMetricsLevel().basicEnabled()) {
                 this.userCache = authcConfig.getUserCacheConfig().buildWithStats();
@@ -176,7 +178,8 @@ public interface RestAuthenticationProcessor extends ComponentStateProvider {
             }
 
             new RestRequestAuthenticationProcessor(requestMetaData, authenticationDomains, adminDns, privilegesEvaluator, userCache,
-                    impersonationCache, auditLog, blockedUserRegistry, ipAuthFailureListeners, requiredLoginPrivileges, debug)
+                    impersonationCache, auditLog, blockedUserRegistry, ipAuthFailureListeners, userNameAuthFailureListeners,
+                    requiredLoginPrivileges, debug)
                             .authenticate(meter.consumer(onResult), meter.consumer(onFailure));
 
         }

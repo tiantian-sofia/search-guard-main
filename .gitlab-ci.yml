@@ -1,0 +1,183 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - when: always
+
+variables:
+  SG_BUILD_IMAGE: "floragunncom/ubuntu-openjdk25:251126"
+  SG_DIND_IMAGE: "floragunncom/ubuntu-dind:260209"
+  DOCKER_VERSION: "20.10.17"
+
+  MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
+  MAVEN_CLI_OPTS: "--batch-mode -s settings.xml -U"
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+
+  GIT_DEPTH: 10
+
+default:
+  image: "$SG_BUILD_IMAGE"
+  tags:
+    - build
+  interruptible: true
+  timeout: 90m
+  before_script:
+    - |
+
+      echo "Executing default before_script for: $CI_JOB_NAME in stage: $CI_JOB_STAGE because of: $CI_PIPELINE_SOURCE with image $CI_JOB_IMAGE"
+      echo "CI_COMMIT_BRANCH: $CI_COMMIT_BRANCH"
+      echo "CI_COMMIT_REF_NAME: $CI_COMMIT_REF_NAME"
+      echo "CI_COMMIT_REF_SLUG: $CI_COMMIT_REF_SLUG"
+      echo "CI_COMMIT_TAG: $CI_COMMIT_TAG"
+
+      if [ -z "$CI_COMMIT_TAG" ]; then
+        export ES_VERSION=$(xmlstarlet sel -t -m "/_:project/_:properties/_:elasticsearch.version" -v . pom.xml)
+        echo "No CI_COMMIT_TAG set, infer ES version from POM: $ES_VERSION";
+        #no need to set SG_VERSION version here because its only used in the release job
+      else
+        # $CI_COMMIT_TAG: sg-flx-1.0.0-es-8.2.3
+        export SG_VERSION=$(echo $CI_COMMIT_TAG | sed -n 's/^sg-flx-\(.*\)-es-.*$/\1/p')
+        export ES_VERSION=$(echo $CI_COMMIT_TAG | sed -n 's/^sg-flx-.*-es-\(.*\)$/\1/p')
+        echo "SG_VERSION: $SG_VERSION"
+        echo "ES_VERSION: $ES_VERSION"
+      fi
+
+      set +e
+      echo "Login in into Docker Hub"
+      echo ""
+      echo "$DOCKER_PASSWORD" | docker login --username floragunncom --password-stdin docker.io
+
+stages:
+  - prepare
+  - build
+  - "Backend Unit Tests"
+  - "Backend Int Tests Core"
+  - "Frontend Int Tests"
+  - "Frontend MT Data Migration Tests"
+  - release
+  - "Deploy Docker Image"
+  - post_merge
+
+include:
+  - local: ".gitlab-ci-branch-specific.yml"
+  - local: "ci/backend-unit-tests.yml"
+  - local: "ci/backend-int-tests.yml"
+  - local: "ci/frontend-int-tests.yml"
+  - local: "ci/mt-data-migration-tests.yml"
+  - local: 'ci/backport.yml'
+
+build:
+  image: "$SG_BUILD_IMAGE"
+  allow_failure: false
+  stage: build
+  rules:
+    - if: "$DOCKER_ONLY"
+      when: never
+    - if: '$CI_COMMIT_TAG =~ /^sg-flx-.*/'
+      when: never
+    - when: on_success
+  script:
+    - |
+      set -e
+      SNAPSHOT_REVISION="$CI_COMMIT_REF_SLUG-SNAPSHOT"
+      mvn -Drevision=$SNAPSHOT_REVISION $MAVEN_CLI_OPTS -Delasticsearch.version=$ES_VERSION -DskipTests clean deploy
+      echo "SNAPSHOT_REVISION=$SNAPSHOT_REVISION" > snapshot.env
+      echo "ES_VERSION=$ES_VERSION" >> snapshot.env
+      cat snapshot.env
+      echo "Size of .m2/repository $(du -sm $CI_PROJECT_DIR/.m2/repository | awk '{print $1}') MB"
+  artifacts:
+    when: on_success
+    paths:
+      - "plugin/target/releases/"
+      - "snapshot.env"
+    expire_in: 1 day
+    reports:
+      dotenv: snapshot.env
+  cache:
+    key: mavenrepo-main-es8
+    paths:
+      - .m2/repository
+    policy: push
+
+build_release:
+  extends: build
+  rules:
+    - if: "$DOCKER_ONLY"
+      when: never
+    - if: '$CI_COMMIT_TAG =~ /^sg-flx-.*/'
+      when: on_success
+  artifacts:
+    expire_in: 1 week
+
+deploy_release:
+  allow_failure: false
+  interruptible: false
+  stage: release
+  rules:
+    - if: "$DOCKER_ONLY"
+      when: never
+    - if: "$CI_COMMIT_TAG =~ /^sg-flx-.*/"
+      when: on_success
+  script:
+    - ./dev/setup_gpg.sh
+    - |
+      set -e
+      DEPLOY_VERSION="$SG_VERSION-es-$ES_VERSION"
+      echo "Release DEPLOY_VERSION: $DEPLOY_VERSION"
+      echo "Release ES_VERSION: $ES_VERSION"
+      echo "Release SG_VERSION: $SG_VERSION"
+
+      MAJOR="$(echo $ES_VERSION | cut -d. -f1-2)"
+      TEST_IT_BRANCH="${MAJOR}.x"
+      echo "TEST_IT_BRANCH: $TEST_IT_BRANCH"
+
+      curl --request POST --header "PRIVATE-TOKEN: $GITLAB_API_TOKEN_SGI8" "https://git.floragunn.com/api/v4/projects/215/repository/tags?tag_name=$CI_COMMIT_TAG&ref=$TEST_IT_BRANCH" || true
+
+      echo "Deploying Release to production repo"
+      mvn clean deploy $MAVEN_CLI_OPTS -DskipTests -Prelease -Delasticsearch.version=$ES_VERSION -Dsg-suite.version=$SG_VERSION
+
+deploy_docker_image:
+  stage: "Deploy Docker Image"
+  image: "$SG_DIND_IMAGE"
+  services:
+    - ${SG_DIND_IMAGE}
+  rules:
+    - if: "$CI_COMMIT_TAG =~ /^sg-.*/"
+      when: on_success
+    - if: "$DOCKER_ONLY"
+      when: never
+  tags:
+    - build
+  script:
+    - |
+      cd docker
+      apk update && apk add bash curl
+
+      SG_VERSION=$(echo $CI_COMMIT_TAG | sed -n 's/^sg-flx-\(.*\)-es-.*$/\1/p')
+      ES_VERSION=$(echo $CI_COMMIT_TAG | sed -n 's/^sg-.*-es-\(.*\)$/\1/p')
+
+      if [[ -z "$SG_VERSION" || -z "$ES_VERSION" ]]; then
+        echo "SG_VERSION is empty or ES_VERSION is empty"
+        exit 1
+      fi
+
+      echo "SG_VERSION=$SG_VERSION"
+      echo "ES_VERSION=$ES_VERSION"
+
+
+      echo "Docker logout"
+      docker logout 
+
+      echo "Login in into Docker Hub"
+      echo "$DOCKER_PASSWORD" | docker login --username floragunncom --password-stdin docker.io > /dev/null
+
+      echo ""
+      echo "Enable qemu-user-static to support docker multiarch builds with buildx"
+      docker run --rm --privileged multiarch/qemu-user-static --reset -p yes > /dev/null
+  
+      ./build_and_push.sh "floragunncom" "docker.io" "search-guard-flx-elasticsearch" "$SG_VERSION-es-$ES_VERSION" "--build-arg ES_VERSION="$ES_VERSION" --build-arg SG_VERSION="$SG_VERSION""      
+      
+      
+      
+  allow_failure: false

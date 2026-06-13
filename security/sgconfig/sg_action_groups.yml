@@ -1,0 +1,14 @@
+---
+# In this files action groups can be defined. Action groups are a collection of permissions.
+
+# Define your own action groups here
+# or use the built-in groups
+# See https://docs.search-guard.com/latest/action-groups
+
+EXAMPLE_ACTION_GROUP:
+  reserved: false
+  allowed_actions:
+  - "indices:data/read/search*"
+  - "indices:data/read/msearch*"
+  type: "index"
+  description: "Sample action group for demonstration purposes"

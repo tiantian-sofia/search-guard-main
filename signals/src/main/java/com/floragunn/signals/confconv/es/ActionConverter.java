@@ -189,7 +189,7 @@ public class ActionConverter {
             });
         }
 
-        if (!jsonNode.hasNonNull("body") && !jsonNode.getAsNode("body").hasNonNull("text") && !jsonNode.getAsNode("body").hasNonNull("html")) {
+        if (textBody.isEmpty() && htmlBody.isEmpty()) {
             validationErrors.add(new ValidationError("body", "Both body.text and body.html are empty"));
         }
 

@@ -154,6 +154,19 @@ public class RolesMappingApiTest extends AbstractRestApiUnitTest {
 				settings.get(AbstractConfigurationValidator.INVALID_KEYS_KEY + ".keys").contains("thebackendroles"));
 		Assert.assertTrue(settings.get(AbstractConfigurationValidator.INVALID_KEYS_KEY + ".keys").contains("thehosts"));
 
+		// put new configuration with no mandatory-or keys, must fail and list them correctly
+		response = rh.executePutRequest("/_searchguard/api/rolesmapping/sg_role_starfleet_captains",
+				FileHelper.loadFile("restapi/rolesmapping_missing_mandatory_or.json"), new Header[0]);
+		settings = Settings.builder().loadFromSource(response.getBody(), XContentType.JSON).build();
+		Assert.assertEquals(HttpStatus.SC_BAD_REQUEST, response.getStatusCode());
+		Assert.assertEquals(AbstractConfigurationValidator.ErrorType.INVALID_CONFIGURATION.getMessage(), settings.get("reason"));
+		String specifyOneOf = settings.get(AbstractConfigurationValidator.MISSING_MANDATORY_OR_KEYS_KEY + ".keys");
+		Assert.assertNotNull("specify_one_of keys should not be null", specifyOneOf);
+		Assert.assertTrue(specifyOneOf.contains("backend_roles"));
+		Assert.assertTrue(specifyOneOf.contains("and_backend_roles"));
+		Assert.assertTrue(specifyOneOf.contains("hosts"));
+		Assert.assertTrue(specifyOneOf.contains("users"));
+
 		// wrong datatypes
 		response = rh.executePutRequest("/_searchguard/api/rolesmapping/sg_role_starfleet_captains",
 				FileHelper.loadFile("restapi/rolesmapping_backendroles_captains_single_wrong_datatype.json"), new Header[0]);

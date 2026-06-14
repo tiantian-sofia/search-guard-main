@@ -257,7 +257,7 @@ public abstract class AbstractConfigurationValidator {
                     builder.field("reason", ErrorType.INVALID_CONFIGURATION.getMessage());
                     addErrorMessage(builder, INVALID_KEYS_KEY, invalidKeys);
                     addErrorMessage(builder, MISSING_MANDATORY_KEYS_KEY, missingMandatoryKeys);
-                    addErrorMessage(builder, MISSING_MANDATORY_OR_KEYS_KEY, missingMandatoryKeys);
+                    addErrorMessage(builder, MISSING_MANDATORY_OR_KEYS_KEY, missingMandatoryOrKeys);
                     break;
                 case INVALID_PASSWORD:
                     builder.field("status", "error");

@@ -1,0 +1,28 @@
+prompt_type: 修改 bug
+
+prompt: |
+  提交 rolesmapping 配置时,如果我一个"必须满足其一"(mandatory-or,比如 backend_roles/
+  and_backend_roles/hosts/users)的键都没给,接口确实会报错,这没问题。
+  但返回的错误信息里列出的字段名不对,它把这种情况当成了普通的必填键缺失,
+  错误响应里的字段内容和实际缺的键对不上,很容易误导排查。
+  麻烦帮我修正这个错误响应,让它正确列出缺失的 mandatory-or 键,并加上对应测试。
+
+detailed_prompt: |
+  在 dlic-security 模块的 AbstractConfigurationValidator
+  (dlic-security/src/main/java/com/floragunn/searchguard/dlic/rest/validation/AbstractConfigurationValidator.java)中,
+  errorsAsXContent(RestChannel) 在 INVALID_CONFIGURATION 分支构造错误响应时,
+  对三类错误分别调用 addErrorMessage:
+    addErrorMessage(builder, INVALID_KEYS_KEY, invalidKeys);
+    addErrorMessage(builder, MISSING_MANDATORY_KEYS_KEY, missingMandatoryKeys);
+    addErrorMessage(builder, MISSING_MANDATORY_OR_KEYS_KEY, missingMandatoryKeys);  // bug:第二参传错
+  第三行(约第 260 行)本应传 missingMandatoryOrKeys,却错误地又传了 missingMandatoryKeys,
+  导致"必须满足其一(mandatory-or)的键缺失"时,响应里 specify_one_of(常量 MISSING_MANDATORY_OR_KEYS_KEY)
+  下列出的键内容错位(变成了普通必填键集合,通常为空或不相关)。
+  相关常量:INVALID_KEYS_KEY="invalid_keys"、MISSING_MANDATORY_KEYS_KEY="missing_mandatory_keys"、
+  MISSING_MANDATORY_OR_KEYS_KEY="specify_one_of";字段集合分别为 invalidKeys、missingMandatoryKeys、missingMandatoryOrKeys;
+  validate() 在 requested 与 mandatoryOrKeys 完全不相交时把 mandatoryOrKeys 填入 missingMandatoryOrKeys。
+  RolesMappingValidator 使用 mandatoryOrKeys = {backend_roles, and_backend_roles, hosts, users}。
+  目标:将该行第二参修正为 missingMandatoryOrKeys,使 mandatory-or 缺失键的错误响应在 specify_one_of 下正确列出缺失的那组键,
+  同时不影响 invalidKeys、missingMandatoryKeys 两条既有正确分支。
+  期望:补充测试,提交一个连一个 mandatory-or 键(backend_roles/and_backend_roles/hosts/users)都没有的 rolesmapping,
+  断言错误响应在 specify_one_of/相应字段下正确列出这组缺失键;并验证构建/测试通过。

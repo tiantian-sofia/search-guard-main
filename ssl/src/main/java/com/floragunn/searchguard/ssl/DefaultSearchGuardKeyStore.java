@@ -129,19 +129,17 @@ public class DefaultSearchGuardKeyStore implements SearchGuardKeyStore {
         transportSSLEnabled = settings.getAsBoolean(SSLConfigConstants.SEARCHGUARD_SSL_TRANSPORT_ENABLED,
                 SSLConfigConstants.SEARCHGUARD_SSL_TRANSPORT_ENABLED_DEFAULT);
 
-        if (httpSSLEnabled) {
-            sslHTTPProvider = SslContext.defaultServerProvider();
-        } else if (httpSSLEnabled) {
-            sslHTTPProvider = SslProvider.JDK;
-        } else {
-            sslHTTPProvider = null;
-        }
+        // OpenSSL has been removed from the classpath, so Netty's
+        // SslContext.defaultServerProvider() / defaultClientProvider() always
+        // resolve to SslProvider.JDK.  The original three-way if/else-if/else
+        // (OpenSSL → JDK-fallback → disabled) therefore collapses into a
+        // simple enabled/disabled toggle — the dead JDK-fallback branch has
+        // been removed.
+        sslHTTPProvider = httpSSLEnabled ? SslContext.defaultServerProvider() : null;
 
         if (transportSSLEnabled) {
             sslTransportClientProvider = SslContext.defaultClientProvider();
             sslTransportServerProvider = SslContext.defaultServerProvider();
-        } else if (transportSSLEnabled) {
-            sslTransportClientProvider = sslTransportServerProvider = SslProvider.JDK;
         } else {
             sslTransportClientProvider = sslTransportServerProvider = null;
         }

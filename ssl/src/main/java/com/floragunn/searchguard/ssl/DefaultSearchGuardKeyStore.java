@@ -129,22 +129,13 @@ public class DefaultSearchGuardKeyStore implements SearchGuardKeyStore {
         transportSSLEnabled = settings.getAsBoolean(SSLConfigConstants.SEARCHGUARD_SSL_TRANSPORT_ENABLED,
                 SSLConfigConstants.SEARCHGUARD_SSL_TRANSPORT_ENABLED_DEFAULT);
 
-        if (httpSSLEnabled) {
-            sslHTTPProvider = SslContext.defaultServerProvider();
-        } else if (httpSSLEnabled) {
-            sslHTTPProvider = SslProvider.JDK;
-        } else {
-            sslHTTPProvider = null;
-        }
+        // When SSL is enabled, use Netty's platform default provider, which resolves to
+        // OpenSSL if available on the classpath and otherwise to JDK; null when disabled.
+        sslHTTPProvider = httpSSLEnabled ? SslContext.defaultServerProvider() : null;
 
-        if (transportSSLEnabled) {
-            sslTransportClientProvider = SslContext.defaultClientProvider();
-            sslTransportServerProvider = SslContext.defaultServerProvider();
-        } else if (transportSSLEnabled) {
-            sslTransportClientProvider = sslTransportServerProvider = SslProvider.JDK;
-        } else {
-            sslTransportClientProvider = sslTransportServerProvider = null;
-        }
+        // Same selection as HTTP, applied independently to the client and server providers.
+        sslTransportClientProvider = transportSSLEnabled ? SslContext.defaultClientProvider() : null;
+        sslTransportServerProvider = transportSSLEnabled ? SslContext.defaultServerProvider() : null;
 
         initEnabledSSLCiphers();
         initSSLConfig();
